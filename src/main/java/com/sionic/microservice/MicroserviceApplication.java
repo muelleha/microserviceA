@@ -15,8 +15,14 @@ public class MicroserviceApplication {
 	}
 
 	// Der neue Add-Endpoint
+
 	@GetMapping("/")
 	public String dummy() { return "I' m here"; }
+
+	// Der neue Add-Endpoint
+	@GetMapping("/healthCheck")
+	public String healthCheck() { return "I'm alive"; }
+
 
 	@GetMapping("/add")
 	public int add(@RequestParam("zahl1") int zahl1, @RequestParam("zahl2") int zahl2)
