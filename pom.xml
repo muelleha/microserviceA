@@ -8,7 +8,7 @@
 		<version>4.1.0</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
-	<groupId>com.sionic</groupId>
+	<groupId>sionic</groupId>
 	<artifactId>microserviceA</artifactId>
 	<version>0.1</version>
 	<name/>
