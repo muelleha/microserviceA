@@ -9,7 +9,7 @@
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.sionic</groupId>
-	<artifactId>microservice</artifactId>
+	<artifactId>microserviceA</artifactId>
 	<version>0.1</version>
 	<name/>
 	<description/>
