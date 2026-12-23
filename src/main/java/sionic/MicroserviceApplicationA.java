@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class MicroserviceApplicationA {
 
-	public static void main(String[] args) {
+	public static void main(String[] args)
+	{
+		System.out.println("Hallo Welt! Die Klasse läuft.");
 		SpringApplication.run(MicroserviceApplicationA.class, args);
 	}
 
