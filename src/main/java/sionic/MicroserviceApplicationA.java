@@ -12,14 +12,14 @@ public class MicroserviceApplicationA {
 
 	public static void main(String[] args)
 	{
-		System.out.println("Hallo Welt! Die Klasse läuft.");
+		System.out.println("Hallo Welt! Die Klasse "+ MicroserviceApplicationA.class.getSimpleName()+ "läuft.");
 		SpringApplication.run(MicroserviceApplicationA.class, args);
 	}
 
 	// Der neue Add-Endpoint
 
 	@GetMapping("/")
-	public String dummy() { return "I' m here"; }
+	public String dummy() { return this.getClass().getSimpleName(); }
 
 	// Der neue Add-Endpoint
 	@GetMapping("/healthCheck")
