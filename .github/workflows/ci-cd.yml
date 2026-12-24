@@ -1,0 +1,263 @@
+name: Maven CI/CD
+
+on:
+  # Jeder Push führt Build, Tests, JAR-Paketierung und einen Docker-Build aus.
+  # Nur Pushes auf master veröffentlichen das Image in GitHub Container Registry.
+  push:
+  # Pull Requests gegen master prüfen dieselben Build-Schritte, erhalten aber
+  # weder Registry-Zugangsdaten noch eine Möglichkeit, ein Image zu veröffentlichen.
+  pull_request:
+    branches:
+      - master
+  # Deployment wird ausschließlich explizit über den Actions-Tab gestartet.
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: "Optionales Deployment nach erfolgreichem Build auf master"
+        required: true
+        type: choice
+        default: none
+        options:
+          - none
+          - jar
+          - container
+
+permissions:
+  # Standardmäßig darf der Workflow nur den Quellcode lesen. Schreibrechte für GHCR
+  # werden ausschließlich dem separaten Publish-Job auf master erteilt.
+  contents: read
+
+jobs:
+  build:
+    name: Build, Tests und JAR-Paketierung
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      # Holt den Commit aus, der durch Push, Pull Request oder manuellen Start
+      # geprüft wird; alle nachfolgenden Ausgaben stammen aus genau diesem Commit.
+      - name: Quellcode auschecken
+        uses: actions/checkout@v4
+
+      # Die POM legt Java 17 fest. setup-java installiert diese Version und cached
+      # Maven-Abhängigkeiten, damit weitere Läufe schneller und reproduzierbar sind.
+      - name: Java 17 einrichten
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      # verify kompiliert den Service, führt Tests aus und paketiert das ausführbare
+      # Spring-Boot-JAR. Das Projekt bindet zusätzlich fabric8 docker-maven-plugin
+      # an package; docker.skip deaktiviert diesen Maven-Docker-Schritt vollständig.
+      # Das Image wird weiter unten kontrolliert aus dem getesteten JAR gebaut.
+      - name: Maven Build, Tests und JAR-Paketierung
+        run: ./mvnw --batch-mode --no-transfer-progress -Ddocker.skip=true verify
+
+      # Testberichte bleiben auch bei fehlgeschlagenen Tests als Actions-Artefakt
+      # verfügbar. Ein leerer Berichtspfad ist erlaubt, falls Maven vor Tests abbricht.
+      - name: Testberichte hochladen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Stellt das konkrete, versionierte Spring-Boot-JAR für den Deploy-Job bereit.
+      # Der Job kann nur nach erfolgreichem verify ausgeführt werden.
+      - name: Ausführbares JAR als Artefakt veröffentlichen
+        uses: actions/upload-artifact@v4
+        with:
+          name: application-jar
+          path: target/microserviceA-0.1.jar
+          if-no-files-found: error
+          retention-days: 14
+
+      # PRs und Pushes auf anderen Branches bauen das Image ohne Login und Push.
+      # Der master-Branch baut/pusht im separaten, schreibberechtigten Publish-Job.
+      - name: Docker Buildx einrichten
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
+        uses: docker/setup-buildx-action@v3
+
+      # Das vorhandene Dockerfile kopiert target/*.jar. Für PRs und Nicht-master-Pushes
+      # wird nach dem erfolgreichen verify genau dieses JAR lokal in ein Image gebaut.
+      # Dieser Job hat keinerlei packages:write-Berechtigung und veröffentlicht nichts.
+      - name: Docker-Image ohne Registry-Push bauen
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          tags: microserviceA:ci-${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish:
+    name: Docker-Image nach GHCR veröffentlichen
+    # Nur Pushes und manuelle Läufe von master veröffentlichen ein Image.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      packages: write
+    outputs:
+      image: ${{ steps.image-name.outputs.image }}
+      digest: ${{ steps.build-image.outputs.digest }}
+    steps:
+      # Holt Dockerfile und Build-Kontext aus exakt demselben Commit wie den Build-Job.
+      - name: Quellcode auschecken
+        uses: actions/checkout@v4
+
+      # Das getestete JAR kommt als Artefakt aus dem erfolgreichen Build-Job und wird
+      # an den Pfad gelegt, den das vorhandene Dockerfile mit target/*.jar erwartet.
+      - name: Getestetes JAR herunterladen
+        uses: actions/download-artifact@v4
+        with:
+          name: application-jar
+          path: target
+
+      # GHCR verlangt kleingeschriebene Image-Namen. Der Push-Job ist der einzige Job,
+      # der ein Paket-Schreibrecht besitzt. Beim ersten Lauf ggf. Paketzugriff in GHCR
+      # mit diesem Repository verknüpfen bzw. erlauben.
+      - name: GHCR-Image-Name ermitteln
+        id: image-name
+        env:
+          REPOSITORY: ${{ github.repository }}
+        run: echo "image=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Bei GHCR anmelden
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # BuildKit erzeugt Tags für die Commit-SHA und latest. Der Digest wird als
+      # Job-Output an das Deployment weitergegeben, das genau dieses Image ausrollt.
+      - name: Docker Buildx einrichten
+        uses: docker/setup-buildx-action@v3
+
+      - name: Docker-Image bauen und nach GHCR pushen
+        id: build-image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ steps.image-name.outputs.image }}:sha-${{ github.sha }}
+            ${{ steps.image-name.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Manuelles Deployment (${{ inputs.deploy_target }})
+    # Deployment findet nur nach erfolgreichem manuellen Lauf von master statt;
+    # Pushes und Pull Requests können diesen Job niemals ausführen.
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/master' &&
+      inputs.deploy_target != 'none'
+    needs: [build, publish]
+    # Der Runner muss ein dedizierter, selbstgehosteter Linux-Runner auf dem Zielsystem
+    # oder im privaten VPN-Netz mit den Labels self-hosted, linux, x64 und deploy sein.
+    # Der Workflow baut keinen VPN-Tunnel; der Runner muss selbst intern erreichbar sein.
+    # Er benötigt Java 17, curl, Docker Engine/CLI, systemd und eng begrenzte, nicht-
+    # interaktive sudo-Rechte für install, systemctl und die Fehlerdiagnose per journalctl.
+    # Diesen Runner niemals für Jobs aus nicht vertrauenswürdigen Pull Requests einsetzen.
+    runs-on: [self-hosted, linux, x64, deploy]
+    # In GitHub unter Settings > Environments ein Environment "production" anlegen,
+    # erforderliche Reviewer aktivieren und Deployments auf master beschränken.
+    # Optional kann dort die Variable APP_HEALTH_URL gesetzt werden; Default ist
+    # http://127.0.0.1:8080/healthCheck (im Service ist dieser Endpunkt vorhanden).
+    environment:
+      name: production
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      # Lädt das exakt im Build-Job erzeugte JAR aus demselben Workflow-Lauf.
+      - name: JAR-Artefakt herunterladen
+        if: inputs.deploy_target == 'jar'
+        uses: actions/download-artifact@v4
+        with:
+          name: application-jar
+          path: dist
+
+      # Deployment als JAR: vorab auf dem Zielserver einen systemd-Service
+      # microserviceA einrichten, der /opt/microserviceA/app.jar mit Java 17 startet
+      # und Port 8080 belegt. Der Runner braucht eng begrenzte, passwortlose sudo-
+      # Rechte für install und systemctl. Ein laufender gleichnamiger Docker-Container
+      # wird als Port-Konflikt abgelehnt, statt ihn unbemerkt zu verdrängen. Beispiel:
+      # [Service] User=microservice, ExecStart=/usr/bin/java -jar /opt/microserviceA/app.jar,
+      # Restart=on-failure; vor dem ersten Lauf systemd daemon-reload und enable ausführen.
+      - name: JAR auf Zielserver installieren und prüfen
+        if: inputs.deploy_target == 'jar'
+        env:
+          HEALTH_URL: ${{ vars.APP_HEALTH_URL || 'http://127.0.0.1:8080/healthCheck' }}
+        run: |
+          set -euo pipefail
+          docker info >/dev/null
+          if [ "$(docker inspect --format '{{.State.Running}}' microserviceA 2>/dev/null || true)" = "true" ]; then
+            echo "Abbruch: Docker-Container microserviceA läuft bereits und kann Port 8080 belegen." >&2
+            exit 1
+          fi
+          sudo -n install -D -m 0644 dist/microserviceA-0.1.jar /opt/microserviceA/app.jar
+          sudo -n systemctl restart microserviceA.service
+          sudo -n systemctl is-active --quiet microserviceA.service
+          for attempt in {1..30}; do
+            if curl --fail --silent "$HEALTH_URL" >/dev/null; then
+              echo "JAR-Deployment ist erreichbar unter $HEALTH_URL"
+              exit 0
+            fi
+            sleep 2
+          done
+          sudo -n journalctl -u microserviceA.service -n 50 --no-pager || true
+          echo "Healthcheck für JAR-Deployment ist fehlgeschlagen: $HEALTH_URL" >&2
+          exit 1
+
+      # Deployment als Container: nur den unveränderlichen Digest dieses erfolgreichen
+      # Build-Laufs herunterladen. Vor dem Start wird ein aktiver JAR-systemd-Service
+      # abgelehnt. Der GHCR-Login ist auf den Pull begrenzt und wird danach entfernt.
+      - name: Container auf Zielserver ausrollen und prüfen
+        if: inputs.deploy_target == 'container'
+        env:
+          IMAGE: ${{ needs.publish.outputs.image }}@${{ needs.publish.outputs.digest }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEALTH_URL: ${{ vars.APP_HEALTH_URL || 'http://127.0.0.1:8080/healthCheck' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${IMAGE##*@}" ] || [ "$IMAGE" = "@" ]; then
+            echo "Abbruch: der Build hat keinen veröffentlichten Image-Digest geliefert." >&2
+            exit 1
+          fi
+          if sudo -n systemctl is-active --quiet microserviceA.service; then
+            echo "Abbruch: microserviceA.service läuft bereits und kann Port 8080 belegen." >&2
+            exit 1
+          fi
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker pull "$IMAGE"
+          # Ein vorheriges Deployment desselben Container-Modus wird ersetzt.
+          docker rm --force microserviceA >/dev/null 2>&1 || true
+          docker run --detach --restart unless-stopped --name microserviceA --publish 8080:8080 "$IMAGE"
+          for attempt in {1..30}; do
+            if curl --fail --silent "$HEALTH_URL" >/dev/null; then
+              echo "Container-Deployment ist erreichbar unter $HEALTH_URL"
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs --tail 50 microserviceA || true
+          echo "Healthcheck für Container-Deployment ist fehlgeschlagen: $HEALTH_URL" >&2
+          exit 1
