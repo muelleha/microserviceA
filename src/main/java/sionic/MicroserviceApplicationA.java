@@ -12,7 +12,7 @@ public class MicroserviceApplicationA {
 
 	public static void main(String[] args)
 	{
-		System.out.println("Hallo Welt! Die Klasse "+ MicroserviceApplicationA.class.getSimpleName()+ "läuft.");
+		System.out.println("Hallo Welt! Die Klasse "+ MicroserviceApplicationA.class.getSimpleName()+ "läuft");
 		SpringApplication.run(MicroserviceApplicationA.class, args);
 	}
 
