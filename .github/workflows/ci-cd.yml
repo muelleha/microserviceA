@@ -1,4 +1,4 @@
-name: Maven CI/CD
+name: workflow für microserviceA
 
 on:
   # Jeder Push führt Build, Tests, JAR-Paketierung und einen Docker-Build aus.
