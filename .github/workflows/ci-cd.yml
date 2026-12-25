@@ -42,7 +42,7 @@ jobs:
       # Die POM legt Java 17 fest. setup-java installiert diese Version und cached
       # Maven-Abhängigkeiten, damit weitere Läufe schneller und reproduzierbar sind.
       - name: Java 17 einrichten
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
