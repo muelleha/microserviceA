@@ -39,13 +39,13 @@ jobs:
       - name: Quellcode auschecken
         uses: actions/checkout@v4
 
-      # Die POM legt Java 17 fest. setup-java installiert diese Version und cached
+      # Die POM legt Java 25 fest. setup-java installiert diese Version und cached
       # Maven-Abhängigkeiten, damit weitere Läufe schneller und reproduzierbar sind.
-      - name: Java 17 einrichten
+      - name: Java 25 einrichten
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "25"
           cache: maven
 
       # verify kompiliert den Service, führt Tests aus und paketiert das ausführbare
