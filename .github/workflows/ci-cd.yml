@@ -92,7 +92,7 @@ jobs:
           context: .
           file: ./Dockerfile
           push: false
-          tags: microserviceA:ci-${{ github.sha }}
+          tags: microservicea:ci-${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
