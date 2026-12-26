@@ -2,18 +2,18 @@ name: CI/CD (msA)
 
 on:
   # Jeder Push führt Build, Tests, JAR-Paketierung und einen Docker-Build aus.
-  # Nur Pushes auf master veröffentlichen das Image in GitHub Container Registry.
+  # Nur Pushes auf develop veröffentlichen das Image in GitHub Container Registry.
   push:
-  # Pull Requests gegen master prüfen dieselben Build-Schritte, erhalten aber
+  # Pull Requests gegen develop prüfen dieselben Build-Schritte, erhalten aber
   # weder Registry-Zugangsdaten noch eine Möglichkeit, ein Image zu veröffentlichen.
   pull_request:
     branches:
-      - master
+      - develop
   # Deployment wird ausschließlich explizit über den Actions-Tab gestartet.
   workflow_dispatch:
     inputs:
       deploy_target:
-        description: "Optionales Deployment nach erfolgreichem Build auf master"
+        description: "Optionales Deployment nach erfolgreichem Build auf develop"
         required: true
         type: choice
         default: none
@@ -24,7 +24,7 @@ on:
 
 permissions:
   # Standardmäßig darf der Workflow nur den Quellcode lesen. Schreibrechte für GHCR
-  # werden ausschließlich dem separaten Publish-Job auf master erteilt.
+  # werden ausschließlich dem separaten Publish-Job auf develop erteilt.
   contents: read
 
 jobs:
@@ -77,16 +77,16 @@ jobs:
           retention-days: 14
 
       # PRs und Pushes auf anderen Branches bauen das Image ohne Login und Push.
-      # Der master-Branch baut/pusht im separaten, schreibberechtigten Publish-Job.
+      # Der develop-Branch baut/pusht im separaten, schreibberechtigten Publish-Job.
       - name: Docker Buildx einrichten
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/develop'
         uses: docker/setup-buildx-action@v4
 
-      # Das vorhandene Dockerfile kopiert target/*.jar. Für PRs und Nicht-master-Pushes
+      # Das vorhandene Dockerfile kopiert target/*.jar. Für PRs und Nicht-develop-Pushes
       # wird nach dem erfolgreichen verify genau dieses JAR lokal in ein Image gebaut.
       # Dieser Job hat keinerlei packages:write-Berechtigung und veröffentlicht nichts.
       - name: Docker-Image ohne Registry-Push bauen
-        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
+        if: github.event_name == 'pull_request' || github.ref != 'refs/heads/develop'
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -98,8 +98,8 @@ jobs:
 
   publish:
     name: Docker-Image nach GHCR veröffentlichen
-    # Nur Pushes und manuelle Läufe von master veröffentlichen ein Image.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    # Nur Pushes und manuelle Läufe von develop veröffentlichen ein Image.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -161,11 +161,11 @@ jobs:
 
   deploy:
     name: Manuelles Deployment (${{ inputs.deploy_target }})
-    # Deployment findet nur nach erfolgreichem manuellen Lauf von master statt;
+    # Deployment findet nur nach erfolgreichem manuellen Lauf von develop statt;
     # Pushes und Pull Requests können diesen Job niemals ausführen.
     if: >-
       github.event_name == 'workflow_dispatch' &&
-      github.ref == 'refs/heads/master' &&
+      github.ref == 'refs/heads/develop' &&
       inputs.deploy_target != 'none'
     needs: [build, publish]
     # Der Runner muss ein dedizierter, selbstgehosteter Linux-Runner auf dem Zielsystem
@@ -176,7 +176,7 @@ jobs:
     # Diesen Runner niemals für Jobs aus nicht vertrauenswürdigen Pull Requests einsetzen.
     runs-on: [self-hosted, linux, x64, deploy]
     # In GitHub unter Settings > Environments ein Environment "production" anlegen,
-    # erforderliche Reviewer aktivieren und Deployments auf master beschränken.
+    # erforderliche Reviewer aktivieren und Deployments auf develop beschränken.
     # Optional kann dort die Variable APP_HEALTH_URL gesetzt werden; Default ist
     # http://127.0.0.1:8080/healthCheck (im Service ist dieser Endpunkt vorhanden).
     environment:
