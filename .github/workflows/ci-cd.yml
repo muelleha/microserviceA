@@ -37,7 +37,7 @@ jobs:
       # Holt den Commit aus, der durch Push, Pull Request oder manuellen Start
       # geprüft wird; alle nachfolgenden Ausgaben stammen aus genau diesem Commit.
       - name: Quellcode auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Die POM legt Java 25 fest. setup-java installiert diese Version und cached
       # Maven-Abhängigkeiten, damit weitere Läufe schneller und reproduzierbar sind.
@@ -59,7 +59,7 @@ jobs:
       # verfügbar. Ein leerer Berichtspfad ist erlaubt, falls Maven vor Tests abbricht.
       - name: Testberichte hochladen
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: surefire-reports
           path: target/surefire-reports/**
@@ -69,7 +69,7 @@ jobs:
       # Stellt das konkrete, versionierte Spring-Boot-JAR für den Deploy-Job bereit.
       # Der Job kann nur nach erfolgreichem verify ausgeführt werden.
       - name: Ausführbares JAR als Artefakt veröffentlichen
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: application-jar
           path: target/microserviceA-0.1.jar
@@ -80,14 +80,14 @@ jobs:
       # Der master-Branch baut/pusht im separaten, schreibberechtigten Publish-Job.
       - name: Docker Buildx einrichten
         if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       # Das vorhandene Dockerfile kopiert target/*.jar. Für PRs und Nicht-master-Pushes
       # wird nach dem erfolgreichen verify genau dieses JAR lokal in ein Image gebaut.
       # Dieser Job hat keinerlei packages:write-Berechtigung und veröffentlicht nichts.
       - name: Docker-Image ohne Registry-Push bauen
         if: github.event_name == 'pull_request' || github.ref != 'refs/heads/master'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
@@ -112,12 +112,12 @@ jobs:
     steps:
       # Holt Dockerfile und Build-Kontext aus exakt demselben Commit wie den Build-Job.
       - name: Quellcode auschecken
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Das getestete JAR kommt als Artefakt aus dem erfolgreichen Build-Job und wird
       # an den Pfad gelegt, den das vorhandene Dockerfile mit target/*.jar erwartet.
       - name: Getestetes JAR herunterladen
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: application-jar
           path: target
@@ -132,7 +132,7 @@ jobs:
         run: echo "image=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - name: Bei GHCR anmelden
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -141,11 +141,11 @@ jobs:
       # BuildKit erzeugt Tags für die Commit-SHA und latest. Der Digest wird als
       # Job-Output an das Deployment weitergegeben, das genau dieses Image ausrollt.
       - name: Docker Buildx einrichten
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Docker-Image bauen und nach GHCR pushen
         id: build-image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ./Dockerfile
@@ -189,7 +189,7 @@ jobs:
       # Lädt das exakt im Build-Job erzeugte JAR aus demselben Workflow-Lauf.
       - name: JAR-Artefakt herunterladen
         if: inputs.deploy_target == 'jar'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: application-jar
           path: dist
